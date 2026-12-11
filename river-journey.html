@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>River Journey</title>
+<meta name="claude:search" content="River Journey is a browser arcade game. You steer a speedboat down a river, dodge rocks, collect coins and survive five levels with three lives. Works with keyboard, mouse and touch on phones. Similar to a simple endless-runner or river raid style game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --page:#e9e2cc; --ink:#0d2b33; --panel:#fffaf0; --btn:#0d2b33; --btnText:#fffaf0; --bar:#f2b632; --track:#cfc6a8;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){--page:#0a1d22; --ink:#f3ecd6; --panel:#10343d; --btn:#f2b632; --btnText:#0d2b33; --track:#1d4650; color-scheme:dark;}
+}
+:root[data-theme="dark"]{--page:#0a1d22; --ink:#f3ecd6; --panel:#10343d; --btn:#f2b632; --btnText:#0d2b33; --track:#1d4650; color-scheme:dark;}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;height:100%;background:var(--page);color:var(--ink);font-family:"Fredoka",system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.hud{width:min(100%,calc((100dvh - 190px) * 9 / 14),400px);box-sizing:border-box;padding:0 10px}
+.row{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:1.05rem}
+.track{height:8px;border-radius:4px;background:var(--track);margin-top:6px;overflow:hidden}
+#bar{height:100%;width:0;background:var(--bar)}
+.stage{position:relative;width:min(100%,calc((100dvh - 190px) * 9 / 14),400px)}
+canvas{display:block;width:100%;height:auto;border-radius:14px;touch-action:none;box-shadow:0 6px 0 rgba(13,43,51,.35)}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(8,38,46,.82);border-radius:14px;color:#fffaf0;gap:12px}
+.ov[hidden]{display:none}
+.ov h1{margin:0;font-size:2.1rem;line-height:1.1}
+.ov p{margin:0;max-width:26ch;line-height:1.4;font-size:1rem}
+button{font:inherit;font-weight:700;border:0;cursor:pointer}
+#go{background:#f2b632;color:#0d2b33;padding:12px 28px;border-radius:12px;font-size:1.1rem;box-shadow:0 4px 0 #a9780b}
+#go:active{transform:translateY(3px);box-shadow:0 1px 0 #a9780b}
+.pad{display:flex;gap:14px;width:min(100%,calc((100dvh - 190px) * 9 / 14),400px);padding:0 10px;box-sizing:border-box}
+.pad button{flex:1;height:56px;border-radius:14px;background:var(--btn);color:var(--btnText);font-size:1.6rem;box-shadow:0 4px 0 rgba(0,0,0,.3);touch-action:none}
+.pad button:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.3)}
+button:focus-visible{outline:3px solid #f2b632;outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="hud">
+  <div class="row"><span id="lvl">Level 1/5</span><span id="hearts">❤️❤️❤️</span><span id="score">Score 0</span></div>
+  <div class="track"><div id="bar"></div></div>
+</div>
+<div class="stage">
+  <canvas id="c" width="360" height="560" aria-label="River Journey game"></canvas>
+  <div class="ov" id="ov">
+    <h1 id="ovT">River Journey</h1>
+    <p id="ovM">Dodge the rocks (🪨) and collect coins (🪙). 5 levels, 3 lives. Keyboard: A / D or arrow keys, Enter to start. On a phone, touch the screen to steer.</p>
+    <button id="go">Start</button>
+  </div>
+</div>
+<div class="pad">
+  <button id="bl" aria-label="Move left">◀</button>
+  <button id="br" aria-label="Move right">▶</button>
+</div>
+<script>
+(function(){
+var W=360,H=560,BY=H-80,MAXL=5,DUR=20;
+var cv=document.getElementById('c'),ctx=cv.getContext('2d');
+function $(i){return document.getElementById(i);}
+var st='menu',lives=3,score=0,level=1,prog=0,items=[],boatX=W/2,target=null,spawnT=0,last=0,off=0,flash=0;
+var keys={l:false,r:false};
+
+function hud(){
+  $('lvl').textContent='Level '+level+'/'+MAXL;
+  $('hearts').textContent='❤️'.repeat(Math.max(lives,0))+'🖤'.repeat(Math.max(3-lives,0));
+  $('score').textContent='Score '+score;
+  $('bar').style.width=(Math.min(prog,1)*100)+'%';
+}
+function show(t,m,b){$('ovT').textContent=t;$('ovM').textContent=m;$('go').textContent=b;$('ov').hidden=false;$('go').focus();}
+function startLevel(){prog=0;items=[];boatX=W/2;target=null;spawnT=0.6;st='play';$('ov').hidden=true;hud();}
+function newGame(){lives=3;score=0;level=1;startLevel();}
+
+$('go').addEventListener('click',function(){
+  if(st==='between'){level++;startLevel();}else if(st!=='play'){newGame();}
+});
+
+function update(dt){
+  var step=300*dt;
+  if(keys.l){boatX-=step;target=null;}
+  if(keys.r){boatX+=step;target=null;}
+  if(target!==null){
+    var dx=target-boatX,s=520*dt;
+    boatX+=Math.abs(dx)<s?dx:(dx>0?s:-s);
+  }
+  boatX=Math.max(30,Math.min(W-30,boatX));
+
+  prog+=dt/DUR;
+  spawnT-=dt;
+  if(spawnT<=0){
+    spawnT=Math.max(0.3,0.85-level*0.1)*(0.7+Math.random()*0.6);
+    items.push({x:34+Math.random()*(W-68),y:-30,t:Math.random()<0.7?'r':'c'});
+  }
+  var spd=140+level*45;
+  off=(off+spd*dt)%40;
+  for(var i=items.length-1;i>=0;i--){
+    var it=items[i];
+    it.y+=spd*dt;
+    if(Math.abs(it.x-boatX)<32&&Math.abs(it.y-BY)<30){
+      if(it.t==='r'){lives--;flash=0.3;}else{score+=10;}
+      items.splice(i,1);
+      if(lives<=0){
+        hud();st='over';
+        show('Game over','You reached level '+level+'. Score: '+score+'. Give it another go!','Try again');
+        return;
+      }
+    }else if(it.y>H+30){items.splice(i,1);}
+  }
+  if(flash>0)flash-=dt;
+  hud();
+  if(prog>=1){
+    if(level>=MAXL){
+      st='win';show('You win!','You cleared all 5 levels. Final score: '+score,'Play again');
+    }else{
+      st='between';show('Level '+level+' complete!','Score: '+score+'. The next level is faster, with more rocks.','Start level '+(level+1));
+    }
+  }
+}
+
+function draw(){
+  var g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#2b9bb0');g.addColorStop(1,'#1b6f82');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(255,255,255,.18)';ctx.lineWidth=3;ctx.lineCap='round';
+  for(var y=-40;y<H+40;y+=40){
+    var yy=y+off;
+    for(var x=50;x<W-40;x+=70){
+      var xo=x+((y/40)%2===0?0:35);
+      ctx.beginPath();ctx.moveTo(xo,yy);ctx.quadraticCurveTo(xo+10,yy-6,xo+20,yy);ctx.stroke();
+    }
+  }
+  ctx.fillStyle='#c9b27c';ctx.fillRect(0,0,18,H);ctx.fillRect(W-18,0,18,H);
+  ctx.fillStyle='#5b7f3a';ctx.fillRect(0,0,8,H);ctx.fillRect(W-8,0,8,H);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.font='34px serif';
+  for(var i=0;i<items.length;i++){
+    var it=items[i];
+    ctx.fillText(it.t==='r'?'🪨':'🪙',it.x,it.y);
+  }
+  ctx.font='44px serif';
+  ctx.fillText('🚤',boatX,BY);
+  if(flash>0){ctx.fillStyle='rgba(209,73,91,'+(flash/0.3*0.4)+')';ctx.fillRect(0,0,W,H);}
+}
+
+function loop(t){
+  var dt=Math.min(0.05,(t-last)/1000||0);last=t;
+  if(st==='play')update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+function px(e){var r=cv.getBoundingClientRect();return (e.clientX-r.left)/r.width*W;}
+cv.addEventListener('pointerdown',function(e){if(st==='play')target=px(e);});
+cv.addEventListener('pointermove',function(e){if(st==='play'&&(e.buttons>0||e.pointerType==='mouse'))target=px(e);});
+
+document.addEventListener('keydown',function(e){
+  var k=e.key;
+  if(k==='Enter'&&!$('ov').hidden){e.preventDefault();$('go').click();}
+  else if(k==='a'||k==='A'||k==='ArrowLeft'){keys.l=true;e.preventDefault();}
+  else if(k==='d'||k==='D'||k==='ArrowRight'){keys.r=true;e.preventDefault();}
+});
+document.addEventListener('keyup',function(e){
+  var k=e.key;
+  if(k==='a'||k==='A'||k==='ArrowLeft')keys.l=false;
+  else if(k==='d'||k==='D'||k==='ArrowRight')keys.r=false;
+});
+function hold(id,key){
+  var b=$(id);
+  b.addEventListener('pointerdown',function(e){e.preventDefault();keys[key]=true;});
+  ['pointerup','pointerleave','pointercancel'].forEach(function(n){b.addEventListener(n,function(){keys[key]=false;});});
+}
+hold('bl','l');hold('br','r');
+hud();
+})();
+</script>
+</body>
+</html>
